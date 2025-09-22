@@ -121,7 +121,7 @@ impl RuleSet {
             weights[i] = random_f32(&mut rng);
         }
 
-        let bias = random_f32(&mut rng) - 0.5;
+        let bias = random_f32(&mut rng)/2.0 - 0.5;
 
         Self { weights, bias }
     }
@@ -159,6 +159,17 @@ impl RuleSet {
         Cell(first, second)
 
     }
+
+    pub fn update(&mut self) {
+        let mut rng = SmallRng::new();
+
+        for j in 0..5 {
+            self.weights[j] += random_f32(&mut rng)/10.0;
+        }
+
+        // self.bias += random_f32(&mut rng)/10.0;
+
+    }
 }
 
 #[macroquad::main("main")]
@@ -173,12 +184,12 @@ async fn main() {
 
     // let mut current_line = Line { cells };
 
-    // let rule_set = RuleSet::random();
+    let mut rule_set = RuleSet::random();
 
-    let rule_set = RuleSet { 
-        weights: [-1.0, 1.0, 0.0, -1.0, -1.9], 
-        bias: 0.4,
-    };
+    // let mut rule_set = RuleSet {
+    //     weights: [-1.0, 1.0, 0.1, -1.0, -1.9], 
+    //     bias: -0.5,
+    // };
 
     let mut lines = Vec::new();
 
@@ -192,7 +203,7 @@ async fn main() {
 
         current_line = current_line.next(&rule_set);
 
-        
+        rule_set.update();
 
         clear_background(BLACK);
 
@@ -200,7 +211,7 @@ async fn main() {
 
             for (j, cell) in line.cells.iter().enumerate() {
 
-                let color = Color::new(cell.1*0.25, 0.0, cell.0*0.25 + 0.1, 1.0);
+                let color = Color::new(cell.1*0.3, 0.0, cell.1*0.5+cell.0*0.4, 1.0);
 
                 draw_rectangle(
                     j as f32 * RECT_SIZE,
