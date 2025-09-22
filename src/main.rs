@@ -1,23 +1,61 @@
 use macroquad::prelude::*;
 use smallrand::SmallRng;
 
-const LINE_SIZE: usize = 704;
-const RECT_SIZE: f32 = 2.0;
-const MAX_ITERS: usize = 360;
+const LINE_SIZE: usize = 200;
+const RECT_SIZE: f32 = 5.0;
+const MAX_ITERS: usize = 300;
+
+pub fn random_f32(rng: &mut SmallRng) -> f32 {
+    let int_num: u16 = rng.random();
+    let max = std::u16::MAX as f32;
+    (2.0*int_num as f32)/max - 1.0
+}
+
+pub fn sigmoid(x: f32) -> f32 {
+    // let e = 2.71_f32;
+
+    // let e_p_x = e.powf(x);
+    // let e_n_x = e.powf(-x);
+
+    // (e_p_x - e_n_x)/(2.0*(e_p_x + e_n_x)) + 0.5
+
+    if x > 1.0 { 1.0 } else if x < -1.0 { 0.0 } else { x/2.0 + 0.5 }
+
+}
+
+#[derive(Clone, Copy)]
+pub struct Cell(f32, f32);
+
+impl Cell {
+    pub fn random_pos(rng: &mut SmallRng) -> Self {
+        let a = random_f32(rng)*0.5 + 0.5;
+        let b = random_f32(rng)*0.5 + 0.5;
+
+        Self(a, b)
+    }
+
+    // pub fn random(rng: &mut SmallRng) -> Self {
+    //     let a = random_f32(rng);
+    //     let b = random_f32(rng);
+
+    //     Self(a, b)
+    // }    
+
+}
 
 #[derive(Clone, Copy)]
 pub struct Line {
-    cells: [bool; LINE_SIZE],
+    cells: [Cell; LINE_SIZE],
 }
 
 impl Line {
     pub fn random() -> Self {
         let mut rng = SmallRng::new();
 
-        let mut cells = [false; LINE_SIZE];
+        let mut cells = [Cell(0.0, 0.0); LINE_SIZE];
 
         for i in 0..LINE_SIZE {
-            cells[i] = rng.random();
+            cells[i] = Cell::random_pos(&mut rng);
         }
 
         Self { cells }
@@ -25,20 +63,40 @@ impl Line {
 
     pub fn next(&self, rule_set: &RuleSet) -> Self {
 
-        let mut cells = [false; LINE_SIZE];
+        let mut cells = [Cell(0.0, 0.0); LINE_SIZE];
 
-        cells[0] = rule_set.result([false, self.cells[0], self.cells[1]]);
-        cells[LINE_SIZE-1] = rule_set.result([
+        cells[0] = rule_set.result([
+            Cell(0.0, 0.0), 
+            Cell(0.0, 0.0), 
+            self.cells[0], 
+            self.cells[1], 
+            self.cells[2]
+        ]);
+        cells[1] = rule_set.result([
+            Cell(0.0, 0.0), self.cells[0], self.cells[1], self.cells[2], self.cells[3]
+        ]);        
+        cells[LINE_SIZE-2] = rule_set.result([
+                self.cells[LINE_SIZE-4], 
+                self.cells[LINE_SIZE-3], 
                 self.cells[LINE_SIZE-2], 
                 self.cells[LINE_SIZE-1], 
-                false,
+                Cell(0.0, 0.0),
+        ]);
+        cells[LINE_SIZE-1] = rule_set.result([
+                self.cells[LINE_SIZE-3], 
+                self.cells[LINE_SIZE-2], 
+                self.cells[LINE_SIZE-1], 
+                Cell(0.0, 0.0),
+                Cell(0.0, 0.0),
         ]);
 
-        for i in 1..(LINE_SIZE-1) {
+        for i in 2..(LINE_SIZE-2) {
             cells[i] = rule_set.result([
+                self.cells[i-2],
                 self.cells[i-1],
                 self.cells[i],
                 self.cells[i+1],
+                self.cells[i+2],
             ])
         }
 
@@ -49,32 +107,56 @@ impl Line {
 
 #[derive(Debug)]
 pub struct RuleSet {
-    results: [bool; 8], 
+    weights: [f32; 5],
+    bias: f32,
 }
 
 impl RuleSet {
     pub fn random() -> Self {
         let mut rng = SmallRng::new();
 
-        let mut results = [false; 8];
-
-        for i in 0..8 {
-            results[i] = rng.random();
+        let mut weights = [0.0; 5];
+        
+        for i in 0..5 {
+            weights[i] = random_f32(&mut rng);
         }
 
-        Self { results }
+        let bias = random_f32(&mut rng) - 0.5;
+
+        Self { weights, bias }
     }
 
-    pub fn result(&self, key: [bool; 3]) -> bool {
-        let mut i = 0_usize;
+    pub fn result(&self, key: [Cell; 5]) -> Cell {
 
-        for j in 0..3 {
-            if key[j] == true {
-                i += 1 << j;
+        let first = {
+            let b = self.bias;
+
+            let mut a = 0.0;
+
+            for j in 0..5 {
+                a += self.weights[j]*key[j].0;
             }
-        }
 
-        self.results[i]
+            a += b;
+
+            sigmoid(a)
+        };
+
+        let second = {
+            let b = self.bias;
+
+            let mut a = 0.0;
+
+            for j in 0..5 {
+                a += self.weights[j]*key[j].1;
+            }
+
+            a += b;
+
+            sigmoid(a)
+        };
+
+        Cell(first, second)
 
     }
 }
@@ -83,16 +165,28 @@ impl RuleSet {
 async fn main() {
 
     let mut current_line = Line::random();
-    let rule_set = RuleSet::random();
+
+    // let mut cells = [Cell(0.0, 0.0); LINE_SIZE];
+
+    // cells[LINE_SIZE/4] = Cell(1.0, 0.0);
+    // cells[3*LINE_SIZE/4] = Cell(0.0, 1.0);
+
+    // let mut current_line = Line { cells };
+
+    // let rule_set = RuleSet::random();
+
+    let rule_set = RuleSet { 
+        weights: [-1.0, 1.0, 0.0, -1.0, -1.9], 
+        bias: 0.4,
+    };
 
     let mut lines = Vec::new();
 
     let mut count = 0;
 
-
     println!("{rule_set:#?}");
 
-    loop {
+    'outer: loop {
 
         lines.push(current_line);
 
@@ -106,10 +200,10 @@ async fn main() {
 
             for (j, cell) in line.cells.iter().enumerate() {
 
-                let color = if cell == &true { WHITE } else { BLACK };
+                let color = Color::new(cell.1*0.25, 0.0, cell.0*0.25 + 0.1, 1.0);
 
                 draw_rectangle(
-                    j as f32 * RECT_SIZE, 
+                    j as f32 * RECT_SIZE,
                     i as f32 * RECT_SIZE, 
                     RECT_SIZE, 
                     RECT_SIZE, 
@@ -121,13 +215,11 @@ async fn main() {
         }
 
 
-
-
         count += 1;
 
         if count > MAX_ITERS {
             loop {
-                if is_key_pressed(KeyCode::Space) { break; }
+                if is_key_pressed(KeyCode::Space) { break 'outer; }
             }
         }
 
